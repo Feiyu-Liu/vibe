@@ -341,11 +341,19 @@ export function useTranscribeQueue(): TranscribeQueue {
 						},
 					})
 					const seconds = Math.round((performance.now() - startedAt) / 1000)
-					patch(next.id, { status: 'done', progress: 100, segments: result.segments, seconds })
-					completedAny = true
-					runDone += 1
-					runSeconds += seconds
-					if (runTotal > 1) setBatch({ total: runTotal, done: runDone, startedAt: runStartedAt, secondsPerFile: runSeconds / runDone })
+					const cancelled = abortCurrentRef.current || abortAllRef.current
+					if (cancelled) {
+						patch(next.id, { status: 'cancelled', segments: result.segments, seconds })
+						trackTranscribeCancelled('main', next.path)
+						if (!result.segments.length) continue
+					} else {
+						patch(next.id, { status: 'done', progress: 100, segments: result.segments, seconds })
+						completedAny = true
+						runDone += 1
+						runSeconds += seconds
+						if (runTotal > 1) setBatch({ total: runTotal, done: runDone, startedAt: runStartedAt, secondsPerFile: runSeconds / runDone })
+						trackTranscribeSucceeded('main', { durationSeconds: seconds, segmentsCount: result.segments.length })
+					}
 					if (next.savedPath) {
 						// Renaming a project is asynchronous. Serialize the transcript write behind it and
 						// re-read the live path so completion can never target the folder's old name.
@@ -356,13 +364,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 					} else {
 						persist(next, result.segments)
 					}
-					if (!abortCurrentRef.current && !abortAllRef.current) void autoExportJob(next, result.segments)
-					// An abort resolves as a success carrying the partial segments, so only these flags tell them apart.
-					if (abortCurrentRef.current || abortAllRef.current) {
-						trackTranscribeCancelled('main', next.path)
-					} else {
-						trackTranscribeSucceeded('main', { durationSeconds: seconds, segmentsCount: result.segments.length })
-					}
+					if (!cancelled) void autoExportJob(next, result.segments)
 				} catch (error) {
 					if (abortCurrentRef.current || abortAllRef.current) {
 						patch(next.id, { status: 'cancelled', progress: 0 })

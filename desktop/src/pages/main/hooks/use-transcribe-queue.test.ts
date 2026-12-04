@@ -119,6 +119,14 @@ describe('transcription identity', () => {
 		expect(tauri.emitted).toEqual([['abort_transcribe', jobId]])
 	})
 
+	it.each([{ partial: [] }, { partial: [segment('partial')] }])('keeps a cancelled response out of completed jobs', async ({ partial }) => {
+		const { result } = await startOne()
+		act(() => result.current.cancelCurrent())
+		await act(async () => tauri.finishTranscribe?.({ segments: partial, processing_time_sec: 0 }))
+		await waitFor(() => expect(result.current.running).toBe(false))
+		expect(result.current.jobs[0]).toMatchObject({ status: 'cancelled', segments: partial })
+	})
+
 	it('drops the streamed lines when the backend runs the job again, and only for that job', async () => {
 		const { result, jobId } = await startOne()
 		deliver('new_segment', segment('first try'))

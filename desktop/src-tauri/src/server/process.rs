@@ -46,13 +46,13 @@ fn wait_for_stderr_blocking(stderr: &Arc<Mutex<StderrTail>>) -> String {
 }
 
 pub(super) fn client_builder() -> reqwest::ClientBuilder {
+    // Deliberately no blanket request `timeout`: a transcription streams for
+    // as long as the audio takes, and a whole-request deadline would cut off
+    // exactly the long jobs that matter most.
     reqwest::Client::builder()
         .connect_timeout(CONNECT_TIMEOUT)
         .pool_idle_timeout(POOL_IDLE_TIMEOUT)
         .tcp_keepalive(TCP_KEEPALIVE)
-    // Deliberately no blanket request `timeout`: a transcription streams for
-    // as long as the audio takes, and a whole-request deadline would cut off
-    // exactly the long jobs that matter most.
 }
 
 fn build_client() -> Result<reqwest::Client> {

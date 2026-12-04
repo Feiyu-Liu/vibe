@@ -337,7 +337,7 @@ impl ServerProcess {
         let form = match local_path_field(Path::new(&options.path)).filter(|_| !upload && !remote) {
             Some(path) => multipart::Form::new().text("path", path),
             None => {
-                tracing::warn!("uploading the audio to the server instead of sending its path");
+                tracing::debug!(remote, "uploading audio to the server");
                 multipart::Form::new().part("file", Self::upload_part(&options.path).await?)
             }
         };

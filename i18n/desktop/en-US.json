@@ -8,6 +8,7 @@
 	"remoteLanguages": "Languages: {count}",
 	"remoteTimestamps": "Timestamps",
 	"remoteStreaming": "Streaming",
+	"transcriptionCancelled": "Cancelled",
 	"aborting": "Aborting",
 	"advanced": "Advanced",
 	"analyticsEnabled": "Anonymous analytics",

@@ -44,7 +44,7 @@ function statusLabel(job: Job) {
 		case 'error':
 			return job.error ?? m.error()
 		case 'cancelled':
-			return m.cancel()
+			return m.transcriptionCancelled()
 		default:
 			return m.loading()
 	}

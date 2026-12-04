@@ -44,7 +44,7 @@ export default function TranscriptView({
 	const scrollRef = useRef<HTMLDivElement>(null)
 	const listRef = useRef<HTMLDivElement>(null)
 	const running = job.status === 'running'
-	const editable = !running && (job.status === 'done' || job.hydrated === true)
+	const editable = !running && (job.status === 'done' || job.status === 'cancelled' || job.hydrated === true)
 
 	const [editing, setEditing] = useState<EditTarget | null>(null)
 	const [activeId, setActiveId] = useState(-1)
