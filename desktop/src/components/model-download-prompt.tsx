@@ -18,7 +18,7 @@ export default function ModelDownloadPrompt() {
 		}
 	}, [preference.modelPath, dismissed, setDismissed])
 
-	if (preference.modelPath || dismissed) return null
+	if (preference.remoteEnabled || preference.modelPath || dismissed) return null
 
 	function downloadDefaultModel() {
 		preference.setSkippedSetup(false)

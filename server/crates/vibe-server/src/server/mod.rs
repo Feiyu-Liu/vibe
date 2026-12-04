@@ -1,3 +1,4 @@
+mod auth;
 mod diarization;
 mod form;
 pub(crate) mod format;
@@ -30,7 +31,7 @@ const MAX_UPLOAD_SIZE: usize = 15 << 30;
 pub(super) struct AppState {
     inner: Arc<Mutex<ServerState>>,
     unload_timeout: unload_timeout::UnloadTimeoutRuntime,
-    config: AppConfig,
+    config: Arc<AppConfig>,
 }
 
 pub(super) struct ServerState {
@@ -129,15 +130,14 @@ pub async fn serve(
         server_state.load_model(model, -1, Some(false))?;
     }
 
+    let config = Arc::new(config);
     let inner = Arc::new(Mutex::new(server_state));
     let state = AppState {
         unload_timeout: unload_timeout::UnloadTimeoutRuntime::start(unload_timeout, Arc::clone(&inner)),
         inner,
-        config,
+        config: Arc::clone(&config),
     };
-    let ready_config = state.config;
     let app = Router::new()
-        .route("/health", get(routes::health::health))
         .route("/ready", get(routes::health::ready))
         .route("/skill", get(routes::skill::skill))
         .route("/v1/models/load", post(routes::models::load_model))
@@ -148,13 +148,15 @@ pub async fn serve(
         )
         .route("/v1/audio/transcriptions", post(routes::transcriptions::transcriptions))
         .merge(SwaggerUi::new("/docs").url("/openapi.json", ApiDoc::openapi()))
+        .route_layer(axum::middleware::from_fn_with_state(Arc::clone(&config), auth::authorize))
+        .route("/health", get(routes::health::health))
         .layer(DefaultBodyLimit::max(MAX_UPLOAD_SIZE))
         .layer(TraceLayer::new_for_http())
         .with_state(state);
 
     let listener = tokio::net::TcpListener::bind((host.as_str(), port)).await?;
     let addr = listener.local_addr()?;
-    print_ready(addr, ready_config)?;
+    print_ready(addr, &config)?;
 
     axum::serve(listener, app).with_graceful_shutdown(shutdown_signal()).await?;
     Ok(())
@@ -181,7 +183,7 @@ async fn shutdown_signal() {
     }
 }
 
-fn print_ready(addr: SocketAddr, config: AppConfig) -> anyhow::Result<()> {
+fn print_ready(addr: SocketAddr, config: &AppConfig) -> anyhow::Result<()> {
     println!(
         "{}",
         serde_json::to_string(&serde_json::json!({

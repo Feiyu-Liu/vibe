@@ -1,6 +1,7 @@
 mod devices;
 mod exit;
 mod process;
+pub mod remote;
 #[cfg(test)]
 mod tests;
 
@@ -42,6 +43,8 @@ pub struct ModelCapabilities {
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct ModelMetadata {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     pub format: String,
     pub capabilities: ModelCapabilities,
 }
@@ -330,8 +333,8 @@ impl ServerProcess {
     /// The audio goes as a `path` field, which the server reads in place (it runs on this machine
     /// and was started with `VIBE_SERVER_ALLOW_LOCAL_PATH`). Uploading it meant copying every
     /// byte through a loopback socket into a temp file before the first word.
-    async fn transcribe_form(options: &crate::cmd::TranscribeOptions, upload: bool) -> Result<multipart::Form> {
-        let form = match local_path_field(Path::new(&options.path)).filter(|_| !upload) {
+    async fn transcribe_form(options: &crate::cmd::TranscribeOptions, upload: bool, remote: bool) -> Result<multipart::Form> {
+        let form = match local_path_field(Path::new(&options.path)).filter(|_| !upload && !remote) {
             Some(path) => multipart::Form::new().text("path", path),
             None => {
                 tracing::warn!("uploading the audio to the server instead of sending its path");
@@ -377,18 +380,18 @@ impl ServerProcess {
         if options.sampling_strategy.as_deref() == Some("beam search") {
             form = form.text("sampling_strategy", "beam_search");
         }
-        if let Some(ref model) = options.diarize_model {
-            if !model.is_empty() {
-                form = form.text("diarize_model", model.clone());
+        if remote {
+            if options.diarize {
+                form = form.text("diarize", "true");
             }
+        } else if let Some(model) = options.diarize_model.as_ref().filter(|value| !value.is_empty()) {
+            form = form.text("diarize_model", model.clone());
         }
         if options.stable_timestamps.unwrap_or(false) {
             form = form.text("stable_timestamps", "true");
         }
-        if let Some(ref model) = options.vad_model {
-            if !model.is_empty() {
-                form = form.text("vad_model", model.clone());
-            }
+        if let Some(model) = options.vad_model.as_ref().filter(|model| !remote && !model.is_empty()) {
+            form = form.text("vad_model", model.clone());
         }
 
         Ok(form)
@@ -401,6 +404,7 @@ impl ServerProcess {
         base_url: &str,
         options: &crate::cmd::TranscribeOptions,
         upload: bool,
+        remote: bool,
     ) -> Result<reqwest::Response> {
         let url = format!("{}/v1/audio/transcriptions", base_url);
 
@@ -409,7 +413,7 @@ impl ServerProcess {
         // Transcription is a read, so replaying it is safe.
         let mut response = None;
         for attempt in 0..2 {
-            let form = Self::transcribe_form(options, upload).await?;
+            let form = Self::transcribe_form(options, upload, remote).await?;
             match client.post(&url).multipart(form).send().await {
                 Ok(ok) => {
                     response = Some(ok);
@@ -425,7 +429,11 @@ impl ServerProcess {
             bail!("failed to send transcribe request to server");
         };
         if !response.status().is_success() {
+            let status = response.status();
             let body = response.text().await.unwrap_or_default();
+            if remote {
+                return Err(remote::response_error(status, &body).into());
+            }
             if let Ok(parsed) = serde_json::from_str::<ServerErrorResponse>(&body) {
                 return Err(eyre::Report::new(ServerApiError {
                     code: parsed.error.code.unwrap_or_else(|| "internal_error".to_string()),
@@ -451,11 +459,12 @@ impl ServerProcess {
         client: &reqwest::Client,
         base_url: &str,
         options: &crate::cmd::TranscribeOptions,
+        remote: bool,
     ) -> Result<impl futures_util::Stream<Item = Result<ServerEvent>>> {
-        let response = match Self::send_transcription(client, base_url, options, false).await {
-            Err(error) if error.downcast_ref::<ServerApiError>().is_some_and(predates_local_paths) => {
+        let response = match Self::send_transcription(client, base_url, options, false, remote).await {
+            Err(error) if !remote && error.downcast_ref::<ServerApiError>().is_some_and(predates_local_paths) => {
                 tracing::warn!("the server does not take a local path; sending the file itself");
-                Self::send_transcription(client, base_url, options, true).await?
+                Self::send_transcription(client, base_url, options, true, false).await?
             }
             other => other?,
         };

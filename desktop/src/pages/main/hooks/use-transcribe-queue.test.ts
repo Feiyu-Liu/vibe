@@ -4,6 +4,7 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { createElement, type ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { toast } from 'sonner'
+import { usePreferenceProvider } from '~/providers/preference'
 import { reportEngineMissing } from '~/lib/engine'
 import { ErrorModalContext } from '~/providers/error-modal'
 import { reconcileProjectName, useTranscribeQueue } from './use-transcribe-queue'
@@ -58,6 +59,7 @@ vi.mock('~/lib/gpu-memory', () => ({ runsOnCpuHere: () => false, rememberGpuOutO
 vi.mock('~/providers/model-gates', () => ({ useModelGates: () => ({ ensureDiarizeModel: vi.fn(async () => true) }) }))
 vi.mock('~/providers/preference', () => {
 	const preference = {
+		remoteEnabled: false,
 		modelPath: '/models/model.bin',
 		noGpu: false,
 		gpuDevice: 0,
@@ -92,6 +94,23 @@ async function startOne() {
 const deliver = (event: string, payload: unknown) => act(() => tauri.listeners.get(event)?.({ payload }))
 
 describe('transcription identity', () => {
+	it('transcribes remotely with no installed models and sends only the requested helper features', async () => {
+		const preference = usePreferenceProvider()
+		const previous = { ...preference }
+		try {
+			Object.assign(preference, { remoteEnabled: true, modelPath: null, diarizeEnabled: true, stableTimestampsEnabled: true })
+			const { result } = await startOne()
+			const options = tauri.transcribeCalls[0].options
+			expect(options).toMatchObject({ diarize: true, stable_timestamps: true, path: '/media/a.wav' })
+			expect(options).not.toHaveProperty('diarize_model')
+			expect(options).not.toHaveProperty('vad_model')
+			await act(async () => tauri.finishTranscribe?.({ segments: [segment('remote')], processing_time_sec: 1 }))
+			await waitFor(() => expect(result.current.jobs[0].status).toBe('done'))
+		} finally {
+			Object.assign(preference, previous)
+		}
+	})
+
 	it('names each transcription and cancels only that one', async () => {
 		const { result, jobId } = await startOne()
 		expect(tauri.transcribeCalls[0].transcriptionId).toBe(jobId)

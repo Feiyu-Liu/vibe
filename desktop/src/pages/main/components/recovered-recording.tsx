@@ -47,7 +47,7 @@ export default function RecoveredRecordingCard({ job, info, dir }: { job: Job; i
 				<QuietRow />
 			</div>
 			<div className="flex justify-center gap-2">
-				<Button type="button" className="min-w-32" disabled={!preference.modelPath} onClick={transcribe}>
+				<Button type="button" className="min-w-32" disabled={!preference.remoteEnabled && !preference.modelPath} onClick={transcribe}>
 					<AudioLines className="h-4 w-4" />
 					{m.transcribe()}
 				</Button>

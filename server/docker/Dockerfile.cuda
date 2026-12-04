@@ -1,0 +1,30 @@
+FROM nvidia/cuda:12.4.1-devel-ubuntu22.04 AS builder
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    build-essential ca-certificates curl git libclang-dev libssl-dev pkg-config unzip && rm -rf /var/lib/apt/lists/*
+RUN curl -fsSLo /tmp/rustup.sh https://sh.rustup.rs && sh /tmp/rustup.sh -y --profile minimal
+ENV PATH=/root/.cargo/bin:$PATH
+WORKDIR /src
+COPY libs/ggml-version libs/revision libs/
+RUN tag="libraries-ggml-$(cat libs/ggml-version)-r$(cat libs/revision)" && \
+    curl -fL --retry 3 -o /tmp/libs.tar.gz "https://github.com/thewh1teagle/vibe/releases/download/${tag}/ggml-libs-linux-x86_64.tar.gz" && \
+    tar -xzf /tmp/libs.tar.gz -C libs --wildcards '*lib/*.a' && rm /tmp/libs.tar.gz
+COPY Cargo.toml Cargo.lock ./
+COPY libs/include libs/include
+COPY crates crates
+ARG CUDA_COMPUTE_CAP=86
+RUN --mount=type=cache,target=/root/.cargo/registry \
+    --mount=type=cache,target=/src/target,id=vibe-cuda-${CUDA_COMPUTE_CAP} \
+    CUDA_COMPUTE_CAP=$CUDA_COMPUTE_CAP cargo build --locked --release -p vibe-server --features cuda && \
+    cp target/release/vibe-server /usr/local/bin/vibe-server
+
+FROM nvidia/cuda:12.4.1-runtime-ubuntu22.04
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    ca-certificates curl ffmpeg libgomp1 libssl3 && rm -rf /var/lib/apt/lists/* && \
+    useradd -m -u 10001 vibe && install -d -o vibe -g vibe /models
+COPY --from=builder /usr/local/bin/vibe-server /usr/local/bin/vibe-server
+USER vibe
+VOLUME ["/models"]
+EXPOSE 8080
+HEALTHCHECK --start-period=90s CMD curl -fsS http://localhost:8080/health || exit 1
+ENTRYPOINT ["vibe-server"]
+CMD ["serve", "/models/qwen3-asr-1.7b.gguf", "--host", "0.0.0.0", "--port", "8080", "--exit-with-parent", "false", "--unload-timeout", "0"]

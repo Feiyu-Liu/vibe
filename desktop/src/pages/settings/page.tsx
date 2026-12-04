@@ -10,6 +10,7 @@ import {
 	Keyboard,
 	Mic,
 	ShieldCheck,
+	Server,
 	SlidersHorizontal,
 	Smartphone,
 	Sparkles,
@@ -29,6 +30,7 @@ import { ApiSection } from './sections/api'
 import { DictationSection } from './sections/dictation'
 import { GeneralSection } from './sections/general'
 import { ModelCatalogSection } from './sections/model-catalog'
+import { RemoteSection } from './sections/remote'
 import { ModelsSection } from './sections/models'
 import { PhoneSection } from './sections/phone'
 import { PrivacySection } from './sections/privacy'
@@ -45,7 +47,7 @@ interface SettingsPageProps {
 	scrollTo?: string
 }
 
-type SectionId = 'general' | 'transcription' | 'models' | 'ai' | 'tuning' | 'recording' | 'dictation' | 'phone' | 'api' | 'privacy' | 'advanced'
+type SectionId = 'general' | 'transcription' | 'models' | 'remote' | 'ai' | 'tuning' | 'recording' | 'dictation' | 'phone' | 'api' | 'privacy' | 'advanced'
 
 type Subpage = 'model-catalog' | 'auto-export' | 'ai-summary' | 'ai-dictation' | 'whisper-options' | 'audio-processing' | 'phone-pairing'
 
@@ -69,6 +71,7 @@ export default function SettingsPage({ setVisible, scrollTo }: SettingsPageProps
 		[
 			{ id: 'transcription', label: m.transcription(), icon: <SlidersHorizontal className="h-4 w-4" /> },
 			{ id: 'models', label: m.navModels(), icon: <Bot className="h-4 w-4" /> },
+			{ id: 'remote', label: m.remoteServer(), icon: <Server className="h-4 w-4" /> },
 			{ id: 'tuning', label: m.navTuning(), icon: <Cpu className="h-4 w-4" /> },
 		],
 		[
@@ -242,6 +245,7 @@ export default function SettingsPage({ setVisible, scrollTo }: SettingsPageProps
 									}}
 								/>
 							)}
+							{!subpage && activeSection === 'remote' && <RemoteSection vm={vm} />}
 							{!subpage && activeSection === 'models' && (
 								<ModelsSection
 									vm={vm}

@@ -1,4 +1,13 @@
 {
+	"remoteServer": "远程服务器",
+	"useRemoteServer": "使用远程服务器",
+	"remoteServerHint": "音视频文件将上传到此服务器转写。远程模式下本地模型设置不生效。",
+	"remoteServerUrl": "服务器地址",
+	"remoteTestSave": "测试连接并保存",
+	"remoteConnected": "已连接到 {model}",
+	"remoteLanguages": "支持语言数：{count}",
+	"remoteTimestamps": "时间戳",
+	"remoteStreaming": "流式输出",
 	"aborting": "正在中止操作",
 	"advanced": "高级设置",
 	"analyticsEnabled": "匿名使用统计",

@@ -328,7 +328,7 @@ export default function TranscriptView({
 									<Button
 										type="button"
 										className="mt-3 min-w-32"
-										disabled={!preference.modelPath}
+										disabled={!preference.remoteEnabled && !preference.modelPath}
 										onClick={() => queue.transcribeJob(job.id)}>
 										<AudioLines className="h-4 w-4" />
 										{m.transcribe()}

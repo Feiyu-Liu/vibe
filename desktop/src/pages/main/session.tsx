@@ -208,6 +208,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 			}
 		}
 
+		void checkIfCrashedRecently()
+	}, [])
+
+	useEffect(() => {
+		let cancelled = false
 		/** A truncated or corrupt file is not a model, so say so instead of letting server fail on it. */
 		function reportCorruptModels(corrupt: InstalledModel[]) {
 			for (const model of corrupt) {
@@ -224,10 +229,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		}
 
 		async function checkModelExists() {
+			if (preference.remoteEnabled) return
 			try {
 				const modelsFolder = await invoke<string>('get_models_folder')
 				// Leftover `.part` files are left alone: downloads resume from them, and one may be live.
 				const installed = await listInstalledModels(modelsFolder)
+				if (cancelled) return
 				const models = installed.filter((model) => model.valid)
 				reportCorruptModels(installed.filter((model) => !model.valid))
 				if (models.length === 0) {
@@ -240,15 +247,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 				}
 			} catch (error) {
 				console.error(error)
-				navigate('/setup')
+				if (!cancelled) navigate('/setup')
 			}
 		}
 
 		// The window is not shown from here: whether it starts visible, hidden (launch at login) or
 		// behind other apps (after an update) is decided once, where it is created (setup.rs).
-		void checkIfCrashedRecently()
 		void checkModelExists()
-	}, [])
+		return () => {
+			cancelled = true
+		}
+	}, [preference.remoteEnabled])
 
 	// Results persist the moment they exist, so closing only warns when something would
 	// actually be lost: a run in flight, or finished results that never reached disk

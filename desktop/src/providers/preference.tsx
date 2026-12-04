@@ -50,6 +50,7 @@ export interface AdvancedTranscribeOptions {
 
 // Define the type of preference
 export interface Preference {
+	remoteEnabled: boolean
 	displayLanguage: string
 	setDisplayLanguage: ModifyState<string>
 	soundOnFinish: boolean
@@ -204,6 +205,9 @@ export function PreferenceProvider({ children }: { children: ReactNode }) {
 	const [language, setLanguage] = usePersisted(CONFIG_KEYS.displayLanguage, defaultDisplayLanguage)
 	const [isFirstRun, setIsFirstRun] = usePersisted(CONFIG_KEYS.firstRun, true)
 
+	const [remoteEnabled] = usePersisted(CONFIG_KEYS.remoteEnabled, false)
+	const [remoteUrl] = usePersisted(CONFIG_KEYS.remoteUrl, '')
+	const [remoteApiKey] = usePersisted(CONFIG_KEYS.remoteApiKey, '')
 	const [modelPath, setModelPath] = usePersisted<string | null>(CONFIG_KEYS.modelPath, null)
 	const [modelMetadata, setModelMetadata] = useState<ModelMetadata | null>(null)
 	const [modelDisplayNames, setModelDisplayNames] = usePersisted<Record<string, string>>(CONFIG_KEYS.modelDisplayNames, {})
@@ -296,17 +300,20 @@ export function PreferenceProvider({ children }: { children: ReactNode }) {
 	}, [preventSleep])
 
 	useEffect(() => {
-		if (!modelPath) {
-			setModelMetadata(null)
-			return
-		}
-		invoke<ModelMetadata>('get_model_metadata', { modelPath })
-			.then(setModelMetadata)
+		let active = true
+		setModelMetadata(null)
+		if (!modelPath && !remoteEnabled) return
+		invoke<ModelMetadata>('get_model_metadata', { modelPath: remoteEnabled ? null : modelPath })
+			.then((metadata) => {
+				if (active) setModelMetadata(metadata)
+			})
 			.catch((error) => {
 				console.error('failed to read model metadata:', error)
-				setModelMetadata(null)
 			})
-	}, [modelPath])
+		return () => {
+			active = false
+		}
+	}, [modelPath, remoteEnabled, remoteUrl, remoteApiKey])
 
 	useEffect(() => {
 		load(config.storeFilename).then((store) => {
@@ -390,6 +397,7 @@ export function PreferenceProvider({ children }: { children: ReactNode }) {
 	}
 
 	const preference: Preference = {
+		remoteEnabled,
 		enableSubtitlesPreset,
 		ai,
 		setAi,

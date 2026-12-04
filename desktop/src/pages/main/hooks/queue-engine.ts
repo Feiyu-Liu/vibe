@@ -9,6 +9,9 @@ import type { QueuePause } from './queue-types'
 
 /** Options shared by every file of a run (diarize / vad model paths). */
 export async function buildSharedOptions(preference: Preference) {
+	if (preference.remoteEnabled) {
+		return { diarize: preference.diarizeEnabled, stable_timestamps: preference.stableTimestampsEnabled }
+	}
 	const requiresVad = preference.modelMetadata?.capabilities.requires_vad ?? false
 	const needsFolder = preference.diarizeEnabled || preference.stableTimestampsEnabled || requiresVad
 	const modelsFolder = needsFolder ? await invoke<string>('get_models_folder') : null

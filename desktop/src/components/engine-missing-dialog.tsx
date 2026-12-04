@@ -5,6 +5,7 @@ import { m } from '~/paraglide/messages.js'
 import { Button } from '~/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '~/components/ui/dialog'
 import { updateVersionURL } from '~/lib/config'
+import { usePreferenceProvider } from '~/providers/preference'
 import { checkEngineAtLaunch, reportEngineMissing, useEngineMissing } from '~/lib/engine'
 
 /**
@@ -13,14 +14,15 @@ import { checkEngineAtLaunch, reportEngineMissing, useEngineMissing } from '~/li
  */
 export default function EngineMissingDialog() {
 	const missing = useEngineMissing()
+	const { remoteEnabled } = usePreferenceProvider()
 	const file = platform() === 'windows' ? 'vibe-server.exe' : 'vibe-server'
 
 	useEffect(() => {
-		void checkEngineAtLaunch()
-	}, [])
+		if (!remoteEnabled) void checkEngineAtLaunch()
+	}, [remoteEnabled])
 
 	return (
-		<Dialog open={missing} onOpenChange={(open) => !open && reportEngineMissing(false)}>
+		<Dialog open={missing && !remoteEnabled} onOpenChange={(open) => !open && reportEngineMissing(false)}>
 			<DialogContent className="max-w-md">
 				<DialogHeader>
 					<DialogTitle>{m.engineMissingTitle()}</DialogTitle>

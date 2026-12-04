@@ -212,7 +212,8 @@ export function HotkeyProvider({ children }: { children: ReactNode }) {
 			let transcribed = false
 			try {
 				const modelPath = preferenceRef.current.modelPath
-				if (!modelPath) {
+				const remote = preferenceRef.current.remoteEnabled
+				if (!remote && !modelPath) {
 					throw new Error('No model selected')
 				}
 
@@ -222,7 +223,7 @@ export function HotkeyProvider({ children }: { children: ReactNode }) {
 					noGpu: preferenceRef.current.noGpu || runsOnCpuHere(modelPath),
 					unloadTimeoutMinutes: preferenceRef.current.unloadTimeoutMinutes,
 				})
-				const requiresVad = preferenceRef.current.modelMetadata?.capabilities.requires_vad ?? false
+				const requiresVad = !remote && preferenceRef.current.modelMetadata?.capabilities.requires_vad
 				const modelsFolder = requiresVad ? await invoke<string>('get_models_folder') : null
 				const options = {
 					path,

@@ -91,11 +91,13 @@ pub(in crate::server) struct TranscriptionForm {
     best_of: Option<i32>,
     beam_size: Option<i32>,
     /// Path of a VAD model on the server's machine. Required by every engine but Whisper,
-    /// and by `stable_timestamps`.
+    /// and by `stable_timestamps`. Defaults to the server's configured VAD model.
     vad_model: Option<String>,
     stable_timestamps: Option<bool>,
     /// Path of a diarization model on the server's machine; adds speakers to the result.
     diarize_model: Option<String>,
+    /// Use the server's configured speaker model if no diarize_model path was provided.
+    diarize: Option<bool>,
     enhance_audio: Option<bool>,
 }
 
@@ -106,6 +108,7 @@ pub(in crate::server) struct TranscriptionForm {
     responses(
         (status = 200, description = "Transcription result"),
         (status = 400, description = "Invalid request (`invalid_request`) or audio (`invalid_audio`)", body = crate::server::ErrorResponse),
+        (status = 401, description = "Invalid or missing bearer token", body = crate::server::ErrorResponse),
         (status = 429, description = "`busy`: another transcription still held the model after a 15 s wait", body = crate::server::ErrorResponse),
         (status = 500, description = "`gpu_error` (a GPU backend failed; the same request may work after reloading the model with `no_gpu`), `gpu_out_of_memory`, `out_of_memory` or `internal_error`", body = crate::server::ErrorResponse),
         (status = 503, description = "`no_model`: no model loaded", body = crate::server::ErrorResponse),
@@ -134,7 +137,7 @@ pub(in crate::server) async fn transcriptions(
             "server is busy with another transcription",
         );
     };
-    match crate::server::transcription::transcribe(state.config, model, request).await {
+    match crate::server::transcription::transcribe(&state.config, model, request).await {
         Ok(response) => response,
         Err(response) => response,
     }

@@ -38,7 +38,8 @@ export default function RetranscribeDialog({
 	const modelGates = useModelGates()
 	// Renamed models keep their custom label; otherwise fall back to the file's friendly name.
 	const modelPath = preference.modelPath
-	const modelName = modelPath ? (preference.modelDisplayNames[modelPath] ?? getFriendlyModelName(modelPath.split(/[/\\]/).pop() ?? '')) : m.selectModel()
+	const localModelName = modelPath ? (preference.modelDisplayNames[modelPath] ?? getFriendlyModelName(modelPath.split(/[/\\]/).pop() ?? '')) : m.selectModel()
+	const modelName = preference.remoteEnabled ? preference.modelMetadata?.name ?? m.remoteServer() : localModelName
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
@@ -71,7 +72,7 @@ export default function RetranscribeDialog({
 						type="button"
 						onClick={() => {
 							onOpenChange(false)
-							openSettingsSection('models')
+							openSettingsSection(preference.remoteEnabled ? 'remote' : 'models')
 						}}
 						className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl border border-border/60 px-3 py-2.5 text-start transition-colors duration-150 hover:bg-muted/60">
 						<span className="flex min-w-0 items-center gap-2">

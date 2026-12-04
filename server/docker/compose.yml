@@ -1,0 +1,25 @@
+name: vibe-remote
+services:
+  vibe-server:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.cuda
+      args:
+        CUDA_COMPUTE_CAP: ${CUDA_COMPUTE_CAP:-86}
+    ports:
+      - "${VIBE_BIND_IP:-0.0.0.0}:8080:8080"
+    volumes:
+      - ./models:/models
+    environment:
+      VIBE_SERVER_API_KEY: ${VIBE_SERVER_API_KEY:?Set VIBE_SERVER_API_KEY in .env}
+      VIBE_SERVER_VAD_MODEL: /models/ggml-silero-v6.2.0.bin
+      VIBE_SERVER_DIARIZE_MODEL: ${VIBE_SERVER_DIARIZE_MODEL-/models/nemotron-3-diarization-Q8_0.gguf}
+      RUST_LOG: ${RUST_LOG:-info}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    restart: unless-stopped

@@ -37,22 +37,17 @@ pub(super) struct TranscriptionRequest {
 }
 
 pub(super) async fn transcribe(
-    config: AppConfig,
+    config: &AppConfig,
     mut model: ModelLease,
     request: TranscriptionRequest,
 ) -> Result<Response, Response> {
     let TranscriptionRequest { file, form } = request;
-    let (diarize_model, enhance_audio, stable_timestamps, vad_model_path, stream, response_format) = {
-        let values = FormValues::new(&form);
-        (
-            values.string("diarize_model"),
-            values.bool("enhance_audio"),
-            values.bool("stable_timestamps"),
-            values.string("vad_model"),
-            values.bool("stream"),
-            values.str_or("response_format", "json").to_string(),
-        )
-    };
+    let values = FormValues::new(&form);
+    let (vad_model_path, diarize_model) = helper_models(&values, config.vad_model.as_deref(), config.diarize_model.as_deref());
+    let enhance_audio = values.bool("enhance_audio");
+    let stable_timestamps = values.bool("stable_timestamps");
+    let stream = values.bool("stream");
+    let response_format = values.str_or("response_format", "json").to_string();
     let audio_options = audio::ReadOptions {
         enhance_audio,
         verbose: config.verbose(),
@@ -70,7 +65,7 @@ pub(super) async fn transcribe(
     // caller is not left looking at nothing for minutes on a long file.
     if stream {
         return stream_transcription(
-            config,
+            config.verbose(),
             model,
             StreamInput {
                 file,
@@ -123,6 +118,18 @@ pub(super) async fn transcribe(
     })?;
 
     Ok(format_response(&response_format, &result, &diar_segments))
+}
+
+fn helper_models(
+    values: &FormValues,
+    default_vad: Option<&str>,
+    default_diarize: Option<&str>,
+) -> (Option<String>, Option<String>) {
+    let vad = values.string("vad_model").or_else(|| default_vad.map(str::to_owned));
+    let diarize = values
+        .string("diarize_model")
+        .or_else(|| default_diarize.filter(|_| values.bool("diarize")).map(str::to_owned));
+    (vad, diarize)
 }
 
 /// How a failed decode is reported. ffmpeg that is missing or cannot be started is the
@@ -200,6 +207,33 @@ fn format_response(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn server_vad_reaches_transcription_options_without_a_form_path() {
+        let mut form = HashMap::from([("stable_timestamps".into(), "true".into())]);
+        let options = |form: &HashMap<String, String>| {
+            let values = FormValues::new(form);
+            let (vad, _) = helper_models(&values, Some("server-vad"), None);
+            build_options(form, false, values.bool("stable_timestamps"), vad, false)
+        };
+        assert_eq!(options(&form).vad_model_path.as_deref(), Some("server-vad"));
+        assert!(options(&form).stable_timestamps);
+        form.insert("vad_model".into(), "form-vad".into());
+        assert_eq!(options(&form).vad_model_path.as_deref(), Some("form-vad"));
+    }
+
+    #[test]
+    fn speaker_default_requires_opt_in_and_explicit_path_wins() {
+        let speaker =
+            |fields: &HashMap<String, String>, default: Option<&str>| helper_models(&FormValues::new(fields), None, default).1;
+        let mut form = HashMap::new();
+        assert!(speaker(&form, Some("default")).is_none());
+        form.insert("diarize".into(), "true".into());
+        assert!(speaker(&form, None).is_none());
+        assert_eq!(speaker(&form, Some("default")).as_deref(), Some("default"));
+        form.insert("diarize_model".into(), "explicit".into());
+        assert_eq!(speaker(&form, Some("default")).as_deref(), Some("explicit"));
+    }
 
     #[test]
     fn a_failed_decode_is_reported_by_whose_problem_it_is() {

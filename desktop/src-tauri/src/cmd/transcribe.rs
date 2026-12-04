@@ -47,6 +47,8 @@ pub struct TranscribeOptions {
     pub sampling_strategy: Option<String>,
     pub best_of: Option<i32>,
     pub beam_size: Option<i32>,
+    #[serde(default)]
+    pub diarize: bool,
     pub diarize_model: Option<String>,
     pub stable_timestamps: Option<bool>,
     pub vad_model: Option<String>,
@@ -69,7 +71,10 @@ impl AttemptError {
 /// Turn a transcription failure into something diagnosable: a send failure or a
 /// mid-stream decode error is usually the sidecar dying, and only the child
 /// itself knows the exit code, the signal, and what it printed on the way out.
-async fn transcribe_error(server_state: &State<'_, Mutex<ServerState>>, error: eyre::Error) -> AttemptError {
+async fn transcribe_error(server_state: &State<'_, Mutex<ServerState>>, error: eyre::Error, remote: bool) -> AttemptError {
+    if remote {
+        return AttemptError::alive(super::server_cmd::command_error(error));
+    }
     if let Some(api_error) = error.downcast_ref::<crate::server::ServerApiError>() {
         return AttemptError::alive(CommandError {
             code: api_error.code.clone(),
@@ -233,13 +238,14 @@ pub async fn transcribe(
         });
     }
 
+    let endpoint = crate::server::remote::Endpoint::configured(&app_handle).map_err(super::server_cmd::command_error)?;
     let abort = Arc::new(AtomicBool::new(false));
     let _abort_listener = AbortListener::register(&app_handle, transcription_id.clone(), abort.clone());
 
     // Set once the model has been reloaded on the CPU: the path of that model.
     let mut retried: Option<Option<String>> = None;
     loop {
-        let failure = match run_attempt(&app_handle, &options, &server_state, &abort).await {
+        let failure = match run_attempt(&app_handle, &options, &server_state, &endpoint, &abort).await {
             Ok(transcript) => {
                 if let Some(model) = retried.as_ref().filter(|_| !abort.load(Ordering::Relaxed)) {
                     emit_gpu_fallback_result(&app_handle, model, true, &transcription_id);
@@ -248,7 +254,7 @@ pub async fn transcribe(
             }
             Err(failure) => failure,
         };
-        if abort.load(Ordering::Relaxed) {
+        if matches!(endpoint, crate::server::remote::Endpoint::Remote(_)) || abort.load(Ordering::Relaxed) {
             return Err(failure.error);
         }
         if let Some(model) = &retried {
@@ -304,27 +310,26 @@ async fn run_attempt(
     app_handle: &tauri::AppHandle,
     options: &TranscribeOptions,
     server_state: &State<'_, Mutex<ServerState>>,
+    endpoint: &crate::server::remote::Endpoint,
     abort: &AtomicBool,
 ) -> Result<Transcript, AttemptError> {
     // Read per attempt: a CPU retry runs against a freshly spawned process on a new port.
-    let (client, base_url) = {
-        let state = server_state.lock().await;
-        let process = state.process.as_ref().ok_or_else(|| {
-            AttemptError::alive(CommandError {
-                code: "no_model".to_string(),
-                message: "Please load model first".to_string(),
-            })
-        })?;
-        (process.client(), process.base_url())
-    }; // lock released here, before any I/O
-
+    let (client, base_url, remote) = endpoint
+        .endpoint(app_handle)
+        .await
+        .map_err(|error| AttemptError::alive(super::server_cmd::command_error(error)))?;
     let start = std::time::Instant::now();
-
-    let stream = match crate::server::ServerProcess::transcribe_stream(&client, &base_url, options).await {
-        Ok(stream) => stream,
-        Err(e) => return Err(transcribe_error(server_state, e).await),
+    let request = crate::server::ServerProcess::transcribe_stream(&client, &base_url, options, remote);
+    let stream = tokio::select! {
+        result = request => match result {
+            Ok(stream) => stream,
+            Err(error) => return Err(transcribe_error(server_state, error, remote).await),
+        },
+        () = aborted(abort) => {
+            let _ = set_progress_bar(app_handle, None);
+            return Ok(Transcript { processing_time_sec: start.elapsed().as_secs(), segments: Vec::new() });
+        }
     };
-
     tokio::pin!(stream);
 
     let mut segments = Vec::new();
@@ -371,7 +376,7 @@ async fn run_attempt(
             Err(e) => {
                 tracing::error!("stream error: {:?}", e);
                 let _ = set_progress_bar(app_handle, None);
-                return Err(transcribe_error(server_state, e).await);
+                return Err(transcribe_error(server_state, e, remote).await);
             }
         }
     }
@@ -381,7 +386,11 @@ async fn run_attempt(
     if !abort.load(Ordering::Relaxed) && !completed {
         // A stream that just stops is almost always the sidecar dying under it;
         // say how it died rather than reporting a truncated stream.
-        let report = crate::server::death_report(server_state, SERVER_DIED).await;
+        let report = if remote {
+            None
+        } else {
+            crate::server::death_report(server_state, SERVER_DIED).await
+        };
         let died = report.is_some();
         let message = report.unwrap_or_else(|| "vibe-server transcription stream ended before completion".to_string());
         return Err(AttemptError {

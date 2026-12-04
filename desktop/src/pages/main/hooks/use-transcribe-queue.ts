@@ -223,7 +223,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 				moveSourceMedia: job.source === 'record' || job.source === 'url',
 				segments,
 				language: current.modelOptions.lang,
-				modelPath: current.modelPath,
+				modelPath: current.remoteEnabled ? current.modelMetadata?.name ?? null : current.modelPath,
 			}).then((saved) => {
 				if (!saved) return
 				// Vibe-owned staging media may be gone now; switch playback to the durable project copy
@@ -268,7 +268,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 
 		try {
 			const current = preferenceRef.current
-			if (!current.modelPath) {
+			if (!current.remoteEnabled && !current.modelPath) {
 				failPending(m.noModelSelected())
 				toast.error(m.noModelSelected(), { position: 'bottom-center' })
 				return
@@ -277,7 +277,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 			// Once the GPU runs out of memory the rest of the run stays on the CPU, and so does
 			// this model on every later launch: a loaded model that fits can still overflow once
 			// the working buffers of a long file or diarization arrive.
-			let onCpu = current.noGpu || runsOnCpuHere(current.modelPath)
+			let onCpu = !current.remoteEnabled && (current.noGpu || runsOnCpuHere(current.modelPath))
 			let shared: Record<string, unknown>
 			try {
 				const loadResult = await invoke<string>('load_model', {
@@ -369,7 +369,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 						trackTranscribeCancelled('main', next.path)
 					} else {
 						const { code, message } = errorParts(error)
-						if (!onCpu && isGpuOutOfMemory(code, message) && (await reloadOnCpu(current))) {
+						if (!current.remoteEnabled && !onCpu && isGpuOutOfMemory(code, message) && (await reloadOnCpu(current))) {
 							onCpu = true
 							rememberGpuOutOfMemory(current.modelPath)
 							trackGpuOutOfMemory('main', { signal: code === serverErrorCodes.GPU_OUT_OF_MEMORY ? 'error_code' : 'process_death' })

@@ -170,3 +170,47 @@ fn only_a_server_from_before_local_paths_gets_an_upload() {
         "another transcription is running"
     )));
 }
+
+#[tokio::test]
+async fn remote_form_uploads_the_file_and_keeps_desktop_paths_private() {
+    use futures_util::TryStreamExt;
+    let path = std::env::temp_dir().join(format!("vibe-upload-{}.wav", uuid::Uuid::new_v4()));
+    std::fs::write(&path, b"audio bytes").unwrap();
+    let options = serde_json::from_value(serde_json::json!({
+        "path": path,
+        "lang": "zh",
+        "diarize": true,
+        "diarize_model": "/desktop/speaker.gguf",
+        "vad_model": "/desktop/vad.bin"
+    }))
+    .unwrap();
+    for remote in [true, false] {
+        let bytes: Vec<u8> = super::ServerProcess::transcribe_form(&options, false, remote)
+            .await
+            .unwrap()
+            .into_stream()
+            .map_ok(|chunk| chunk.to_vec())
+            .try_concat()
+            .await
+            .unwrap();
+        let form = String::from_utf8(bytes).unwrap();
+        assert_eq!(form.contains("audio bytes"), remote);
+        assert_eq!(form.contains("name=\"diarize\"\r\n\r\ntrue"), remote);
+        assert_eq!(form.contains("name=\"path\""), !remote);
+        assert_eq!(form.contains("/desktop/speaker.gguf"), !remote);
+        assert_eq!(form.contains("/desktop/vad.bin"), !remote);
+        assert!(form.contains("name=\"language\"\r\n\r\nzh"));
+    }
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn remote_http_errors_preserve_status_and_code() {
+    let error = super::remote::response_error(
+        reqwest::StatusCode::UNAUTHORIZED,
+        r#"{"error":{"code":"unauthorized","message":"Invalid token"}}"#,
+    );
+    assert_eq!(error.code, "unauthorized");
+    assert!(error.message.contains("401"));
+    assert!(error.message.contains("Invalid token"));
+}

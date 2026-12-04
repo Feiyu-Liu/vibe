@@ -9,7 +9,6 @@ use tokio_stream::wrappers::UnboundedReceiverStream;
 use whisper_rs::StreamCallbacks;
 
 use crate::audio;
-use crate::cli::AppConfig;
 use crate::server::diarization;
 use crate::server::transcription::{audio_error, build_options, AudioSource};
 use crate::server::unload_timeout::ModelLease;
@@ -24,7 +23,7 @@ pub(super) struct StreamInput {
 }
 
 pub(super) fn stream_transcription(
-    config: AppConfig,
+    verbose: bool,
     mut model: ModelLease,
     input: StreamInput,
     form: HashMap<String, String>,
@@ -46,7 +45,6 @@ pub(super) fn stream_transcription(
         )));
     }
 
-    let verbose = config.verbose();
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Result<bytes::Bytes, std::convert::Infallible>>();
     let aborted = Arc::new(AtomicBool::new(false));
     let abort_for_progress = Arc::clone(&aborted);

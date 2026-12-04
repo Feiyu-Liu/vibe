@@ -158,6 +158,27 @@ pub fn resolve_ffmpeg_path(app_handle: &tauri::AppHandle) -> Option<PathBuf> {
 #[tauri::command]
 pub async fn load_model(
     app_handle: tauri::AppHandle,
+    model_path: Option<String>,
+    gpu_device: Option<i32>,
+    unload_timeout_minutes: u32,
+    no_gpu: Option<bool>,
+) -> Result<String, CommandError> {
+    if let Some(config) = crate::server::remote::remote_config(&app_handle).map_err(command_error)? {
+        config.model().await.map_err(command_error)?;
+        return Ok("remote".into());
+    }
+    load_local_model(
+        app_handle,
+        model_path.wrap_err("Missing local model path").map_err(command_error)?,
+        gpu_device,
+        unload_timeout_minutes,
+        no_gpu,
+    )
+    .await
+}
+
+pub(crate) async fn load_local_model(
+    app_handle: tauri::AppHandle,
     model_path: String,
     gpu_device: Option<i32>,
     unload_timeout_minutes: u32,
@@ -328,7 +349,22 @@ pub async fn get_gpu_devices(app_handle: tauri::AppHandle) -> CommandResult<Vec<
 }
 
 #[tauri::command]
-pub async fn get_model_metadata(app_handle: tauri::AppHandle, model_path: String) -> CommandResult<crate::server::ModelMetadata> {
+pub async fn test_remote_server(url: String, api_key: String) -> Result<crate::server::ModelMetadata, CommandError> {
+    crate::server::remote::RemoteConfig { url, api_key }
+        .model()
+        .await
+        .map_err(command_error)
+}
+
+#[tauri::command]
+pub async fn get_model_metadata(
+    app_handle: tauri::AppHandle,
+    model_path: Option<String>,
+) -> CommandResult<crate::server::ModelMetadata> {
+    if let Some(config) = crate::server::remote::remote_config(&app_handle)? {
+        return Ok(config.model().await?);
+    }
+    let model_path = model_path.wrap_err("Missing local model path")?;
     let server_state: State<'_, Mutex<ServerState>> = app_handle.state();
     let mut state = server_state.lock().await;
     if state.process.as_mut().is_none_or(|process| !process.is_alive()) {

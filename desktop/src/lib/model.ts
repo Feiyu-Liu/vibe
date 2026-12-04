@@ -181,6 +181,7 @@ export interface ModelCapabilities {
 }
 
 export interface ModelMetadata {
+	name?: string
 	format: string
 	capabilities: ModelCapabilities
 }

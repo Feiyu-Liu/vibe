@@ -211,7 +211,7 @@ export function viewModel() {
 	}
 
 	async function ensureRequiredVad(metadata: ModelMetadata | null) {
-		if (!metadata?.capabilities.requires_vad) return true
+		if (preference.remoteEnabled || !metadata?.capabilities.requires_vad) return true
 		const modelsFolder = await invoke<string>('get_models_folder')
 		const vadPath = await join(modelsFolder, config.vadModelFilename)
 		if (await isModelFileUsable(vadPath)) return true
@@ -394,6 +394,7 @@ export function viewModel() {
 	}, [])
 
 	return {
+		testRemoteServer: (url: string, apiKey: string) => invoke<ModelMetadata>('test_remote_server', { url, apiKey }),
 		copyLogs,
 		isLogToFileSet,
 		setLogToFile,

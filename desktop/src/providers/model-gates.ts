@@ -29,6 +29,7 @@ export function useModelGates() {
 
 	const ensureModel = useCallback(
 		async (options: { filename: string; url: string; title: string; question: string; downloading: string; integrity?: ModelIntegrity }) => {
+			if (preference.remoteEnabled) return true
 			const modelsFolder = await invoke<string>('get_models_folder')
 			const modelPath = await join(modelsFolder, options.filename)
 			// A file that fails its integrity check does not count as installed — download it again.
@@ -49,7 +50,7 @@ export function useModelGates() {
 				progressToast.setProgress(null)
 			}
 		},
-		[progressToast],
+		[progressToast, preference.remoteEnabled],
 	)
 
 	/** True once the diarization model is on disk, asking to download it when it is not. */

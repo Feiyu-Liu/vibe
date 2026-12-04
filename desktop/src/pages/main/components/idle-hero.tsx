@@ -72,7 +72,11 @@ function RecordPanel() {
 			</div>
 			<Button
 				onClick={() => void recording.startRecord()}
-				disabled={!preference.modelPath || recording.phase === 'starting' || (!recording.inputDevice && !recording.outputDevice)}
+				disabled={
+					(!preference.remoteEnabled && !preference.modelPath) ||
+					recording.phase === 'starting' ||
+					(!recording.inputDevice && !recording.outputDevice)
+				}
 				className="h-10 w-full rounded-xl disabled:opacity-40">
 				{recording.phase === 'starting' ? <Spinner className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
 				{m.startRecord()}
@@ -181,7 +185,7 @@ function LinkPanel() {
 				</div>
 				<Button
 					onClick={() => link.downloadAudio()}
-					disabled={!preference.modelPath || link.pendingLinks.length === 0}
+					disabled={(!preference.remoteEnabled && !preference.modelPath) || link.pendingLinks.length === 0}
 					// Wide enough for the count, so the box beside it never changes size.
 					className="h-10 w-32 shrink-0 rounded-xl px-4 disabled:opacity-40">
 					{m.transcribe()}

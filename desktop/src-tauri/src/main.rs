@@ -139,6 +139,7 @@ async fn main() -> Result<()> {
             cmd::server_cmd::engine_status,
             cmd::server_cmd::get_gpu_devices,
             cmd::server_cmd::get_model_metadata,
+            cmd::server_cmd::test_remote_server,
             cmd::server_cmd::get_api_base_url,
             cmd::server_cmd::start_api_server,
             cmd::server_cmd::stop_api_server,

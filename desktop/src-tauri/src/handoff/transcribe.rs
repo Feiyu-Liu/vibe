@@ -149,7 +149,7 @@ impl HandoffHandler {
         tracing::debug!("handoff loading model {}", settings.path);
         // File name only, and only if it looks like a distributed model.
         stats.model_name = Some(safe_model_name(&settings.path));
-        crate::cmd::server_cmd::load_model(
+        crate::cmd::server_cmd::load_local_model(
             self.app_handle.clone(),
             settings.path.clone(),
             settings.gpu_device,
@@ -197,13 +197,14 @@ impl HandoffHandler {
             sampling_strategy: None,
             best_of: None,
             beam_size: None,
+            diarize: false,
             diarize_model: None,
             stable_timestamps: None,
             vad_model,
         };
 
         let start = std::time::Instant::now();
-        let stream = match crate::server::ServerProcess::transcribe_stream(&client, &base_url, &options).await {
+        let stream = match crate::server::ServerProcess::transcribe_stream(&client, &base_url, &options, false).await {
             Ok(stream) => stream,
             Err(error) => return Err(server_transfer_error(&server_state, error).await),
         };

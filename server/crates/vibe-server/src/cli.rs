@@ -62,6 +62,15 @@ enum Command {
     },
     Serve {
         model: Option<String>,
+        /// Require this bearer token on every route except /health.
+        #[arg(long, env = "VIBE_SERVER_API_KEY", hide_env_values = true, value_parser = clap::builder::NonEmptyStringValueParser::new())]
+        api_key: Option<String>,
+        /// Default Silero VAD model on the server.
+        #[arg(long, env = "VIBE_SERVER_VAD_MODEL")]
+        vad_model: Option<String>,
+        /// Default speaker model used when a request sets diarize=true.
+        #[arg(long, env = "VIBE_SERVER_DIARIZE_MODEL")]
+        diarize_model: Option<String>,
         #[arg(long, default_value = "127.0.0.1")]
         host: String,
         #[arg(short, long, default_value_t = 0)]
@@ -79,8 +88,10 @@ enum Command {
     Devices,
 }
 
-#[derive(Debug, Clone, Copy)]
 pub struct AppConfig {
+    pub api_key: Option<String>,
+    pub vad_model: Option<String>,
+    pub diarize_model: Option<String>,
     verbose: bool,
     version: &'static str,
     commit: &'static str,
@@ -103,6 +114,9 @@ impl AppConfig {
 pub async fn run() -> anyhow::Result<()> {
     let cli = Cli::parse();
     let config = AppConfig {
+        api_key: None,
+        vad_model: None,
+        diarize_model: None,
         verbose: cli.verbose,
         version: VERSION,
         commit: COMMIT,
@@ -158,10 +172,19 @@ pub async fn run() -> anyhow::Result<()> {
             port,
             exit_with_parent,
             unload_timeout,
+            api_key,
+            vad_model,
+            diarize_model,
         } => {
             if exit_with_parent {
                 crate::parent::watch();
             }
+            let config = AppConfig {
+                api_key,
+                vad_model: vad_model.filter(|path| !path.is_empty()),
+                diarize_model: diarize_model.filter(|path| !path.is_empty()),
+                ..config
+            };
             server::serve(host, port, model, unload_timeout, config).await
         }
         Command::Pull { url, output } => pull::pull_file(&url, output.as_deref()).await,

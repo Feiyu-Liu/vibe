@@ -110,7 +110,7 @@ impl Qwen3Asr {
     pub fn load(path: &str, no_gpu: bool) -> Result<Self> {
         let pointer = read_pointer(path)?;
         let device = if no_gpu { Device::Cpu } else { qwen3_asr::best_device() };
-        let on_gpu = matches!(device, Device::Metal(_));
+        let on_gpu = matches!(device, Device::Metal(_) | Device::Cuda(_));
         tracing::info!(?device, "Loading Qwen3-ASR");
         let inference = AsrInference::load(&pointer.model_dir, device)
             .with_context(|| format!("failed to load Qwen3-ASR from {}", pointer.model_dir.display()))?;

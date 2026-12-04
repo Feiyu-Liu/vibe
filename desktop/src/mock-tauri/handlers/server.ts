@@ -1,6 +1,8 @@
 // Mock handlers for the transcription / model commands (Server backend).
 // Simulates model loading, streaming transcription and downloads with real timers
 // so the UI exercises the same progress/abort code paths as the desktop runtime.
+import { readConfig } from '~/lib/config-store'
+import { CONFIG_KEYS } from '~/lib/config-keys'
 import { emitMockEvent, onMockEvent } from '../event-bus'
 import { ytDlpAssetNames } from '~/lib/config'
 import {
@@ -168,7 +170,7 @@ function runTranscribe(
 			}, 600)
 		}
 
-		const diarize = typeof options.diarize_model === 'string' && options.diarize_model.length > 0
+		const diarize = options.diarize === true || (typeof options.diarize_model === 'string' && options.diarize_model.length > 0)
 		// The real engines time every word; share each line's time out evenly so the mock carries them too.
 		const segments: Segment[] = sampleSegments.map((segment, index) => {
 			const texts = segment.text.split(' ')
@@ -244,23 +246,45 @@ const INJECTABLE_ERRORS: Record<string, string> = {
 	server_binary_missing: 'vibe-server was not found next to the app',
 }
 
+const remoteMetadata = {
+	name: 'qwen3-asr-1.7b',
+	format: 'remote',
+	capabilities: {
+		engine: 'qwen3-asr',
+		requires_vad: true,
+		languages: ['en', 'zh'],
+		language_detection: true,
+		streaming: false,
+		translation: false,
+		timestamps: true,
+		text_prompts: false,
+	},
+}
+
 export const serverHandlers: CommandHandlerMap = {
 	get_models_folder: () => MODELS_FOLDER,
 
-	// ({ modelPath }) - every mock model reports the same whisper capabilities.
-	get_model_metadata: () => ({
-		format: 'gguf',
-		capabilities: {
-			engine: 'whisper',
-			requires_vad: false,
-			languages: MOCK_LANGUAGES,
-			language_detection: true,
-			streaming: true,
-			translation: true,
-			timestamps: true,
-			text_prompts: true,
-		},
-	}),
+	test_remote_server: ({ apiKey }) => {
+		if (apiKey === 'invalid') throw serverError('unauthorized', 'HTTP 401: unauthorized')
+		return remoteMetadata
+	},
+
+	get_model_metadata: () =>
+		readConfig(CONFIG_KEYS.remoteEnabled, false)
+			? remoteMetadata
+			: {
+					format: 'gguf',
+					capabilities: {
+						engine: 'whisper',
+						requires_vad: false,
+						languages: MOCK_LANGUAGES,
+						language_detection: true,
+						streaming: true,
+						translation: true,
+						timestamps: true,
+						text_prompts: true,
+					},
+				},
 
 	load_model: async (args) => {
 		await sleep(300)

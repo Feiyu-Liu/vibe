@@ -45,15 +45,19 @@ fn wait_for_stderr_blocking(stderr: &Arc<Mutex<StderrTail>>) -> String {
     stderr_snapshot(stderr)
 }
 
-fn build_client() -> Result<reqwest::Client> {
+pub(super) fn client_builder() -> reqwest::ClientBuilder {
     reqwest::Client::builder()
-        .no_proxy()
         .connect_timeout(CONNECT_TIMEOUT)
         .pool_idle_timeout(POOL_IDLE_TIMEOUT)
         .tcp_keepalive(TCP_KEEPALIVE)
-        // Deliberately no blanket request `timeout`: a transcription streams for
-        // as long as the audio takes, and a whole-request deadline would cut off
-        // exactly the long jobs that matter most.
+    // Deliberately no blanket request `timeout`: a transcription streams for
+    // as long as the audio takes, and a whole-request deadline would cut off
+    // exactly the long jobs that matter most.
+}
+
+fn build_client() -> Result<reqwest::Client> {
+    client_builder()
+        .no_proxy()
         .build()
         .context("failed to build server http client")
 }
@@ -78,6 +82,10 @@ fn confine_child(cmd: &mut Command, binary_path: &Path, staging: &Path) {
         cmd.current_dir(dir);
     }
     cmd.env_remove("GGML_BACKEND_PATH");
+    // A local sidecar always uses the desktop model paths and loopback client.
+    for key in ["VIBE_SERVER_API_KEY", "VIBE_SERVER_VAD_MODEL", "VIBE_SERVER_DIARIZE_MODEL"] {
+        cmd.env_remove(key);
+    }
     cmd.env("VIBE_SERVER_ALLOW_LOCAL_PATH", "1");
     #[cfg(unix)]
     cmd.env("TMPDIR", staging);

@@ -1,4 +1,13 @@
 {
+	"remoteServer": "Remote server",
+	"useRemoteServer": "Use remote server",
+	"remoteServerHint": "Files are uploaded to this server for transcription. Local model settings apply when remote mode is off.",
+	"remoteServerUrl": "Server address",
+	"remoteTestSave": "Test connection and save",
+	"remoteConnected": "Connected to {model}",
+	"remoteLanguages": "Languages: {count}",
+	"remoteTimestamps": "Timestamps",
+	"remoteStreaming": "Streaming",
 	"aborting": "Aborting",
 	"advanced": "Advanced",
 	"analyticsEnabled": "Anonymous analytics",

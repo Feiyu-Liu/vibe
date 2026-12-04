@@ -20,6 +20,10 @@ export const CONFIG_KEYS = {
 	autoUpdate: 'general.autoUpdate',
 	/** Also install (and restart) while the app is idle. Off by default. Read by Rust. */
 
+	remoteEnabled: 'server.remote.enabled',
+	remoteUrl: 'server.remote.url',
+	remoteApiKey: 'server.remote.apiKey',
+
 	// Model
 	modelPath: 'model.path',
 	modelDisplayNames: 'model.displayNames',
