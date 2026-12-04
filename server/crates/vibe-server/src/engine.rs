@@ -29,6 +29,10 @@ pub enum Engine {
         model: Box<parakeet_rs::Model>,
         vad: Option<(String, vad_rs::Vad)>,
     },
+    Qwen3Asr {
+        model: Box<crate::qwen3::Qwen3Asr>,
+        vad: Option<(String, vad_rs::Vad)>,
+    },
     Zipformer {
         model: Box<zipformer_rs::Model>,
         vad: Option<(String, vad_rs::Vad)>,
@@ -40,6 +44,7 @@ pub enum Engine {
 pub enum GgufModel {
     Nemotron,
     Parakeet,
+    Qwen3Asr,
     Zipformer,
 }
 
@@ -67,8 +72,12 @@ pub fn probe_gguf(path: &str) -> anyhow::Result<(GgufModel, EngineCapabilities)>
         Err(zipformer_rs::Error::UnsupportedArchitecture(architecture)) => architecture,
         Err(err) => return Err(err).context("failed to read GGUF metadata"),
     };
+    if architecture == crate::qwen3::ARCHITECTURE {
+        let pointer = crate::qwen3::read_pointer(path)?;
+        return Ok((GgufModel::Qwen3Asr, crate::qwen3::capabilities(pointer.languages)));
+    }
     if architecture != "parakeet" {
-        bail!("unsupported GGUF architecture '{architecture}'; expected parakeet or zipformer2");
+        bail!("unsupported GGUF architecture '{architecture}'; expected parakeet, qwen3_asr or zipformer2");
     }
     match parakeet_rs::Model::metadata(path) {
         Ok(info) if info.head_kind == "tdt" => {
@@ -108,6 +117,7 @@ impl Engine {
     /// failure is called (`failure::failure_code`).
     pub fn on_gpu(&self) -> bool {
         match self {
+            Self::Qwen3Asr { model, .. } => model.on_gpu(),
             Self::Whisper(context) => context.on_gpu(),
             Self::Nemotron { model, .. } => model.on_gpu(),
             Self::Parakeet { model, .. } => model.on_gpu(),
@@ -129,6 +139,10 @@ impl Engine {
             },
             GgufModel::Parakeet => Self::Parakeet {
                 model: Box::new(parakeet_rs::Model::load_with(path, !options.no_gpu)?),
+                vad: None,
+            },
+            GgufModel::Qwen3Asr => Self::Qwen3Asr {
+                model: Box::new(crate::qwen3::Qwen3Asr::load(path, options.no_gpu)?),
                 vad: None,
             },
             GgufModel::Zipformer => Self::Zipformer {
@@ -211,7 +225,7 @@ impl Engine {
                 } else {
                     options.language.as_deref().unwrap_or("en")
                 };
-                let vad = region_vad(vad, options.vad_model_path.as_deref(), "Parakeet")?;
+                let vad = region_vad(vad, options.vad_model_path.as_deref(), "Parakeet", vad_rs::Options::regions())?;
                 let StreamCallbacks {
                     mut on_progress,
                     mut on_segment,
@@ -246,6 +260,7 @@ impl Engine {
                         .collect(),
                 }
             }
+            Self::Qwen3Asr { model, vad } => model.transcribe(vad, samples, options, callbacks)?,
             Self::Zipformer { model, vad } => zipformer_transcribe(model, vad, samples, options, callbacks)?,
         };
         // These engines trim each sentence, where a whisper segment opens with
@@ -258,6 +273,7 @@ impl Engine {
 
     pub fn capabilities(&self) -> EngineCapabilities {
         match self {
+            Self::Qwen3Asr { model, .. } => model.capabilities(),
             Self::Whisper(_) => whisper_capabilities(),
             Self::Nemotron { model, .. } => {
                 gguf_capabilities("nemotron", model.info().languages.clone(), model.info().language_detection)
@@ -274,7 +290,7 @@ impl Engine {
 
 /// The GGUF engines share one shape: each transcribes VAD regions on its own,
 /// in the model's own languages, with no translation and no prompt.
-fn gguf_capabilities(engine: &str, languages: Vec<String>, language_detection: bool) -> EngineCapabilities {
+pub(crate) fn gguf_capabilities(engine: &str, languages: Vec<String>, language_detection: bool) -> EngineCapabilities {
     EngineCapabilities {
         engine: engine.to_string(),
         requires_vad: true,
@@ -326,14 +342,15 @@ fn validate_parakeet_options(options: &TranscribeOptions) -> anyhow::Result<()> 
     Ok(())
 }
 
-fn region_vad<'a>(
+pub(crate) fn region_vad<'a>(
     cached: &'a mut Option<(String, vad_rs::Vad)>,
     path: Option<&str>,
     engine: &str,
+    options: vad_rs::Options,
 ) -> anyhow::Result<&'a mut vad_rs::Vad> {
     let path = path.with_context(|| format!("vad_model_path is required for {engine}"))?;
     if cached.as_ref().is_none_or(|(cached_path, _)| cached_path != path) {
-        *cached = Some((path.to_owned(), vad_rs::Vad::new(path, vad_rs::Options::regions())?));
+        *cached = Some((path.to_owned(), vad_rs::Vad::new(path, options)?));
     }
     Ok(&mut cached.as_mut().expect("VAD initialized").1)
 }
@@ -374,7 +391,12 @@ fn zipformer_transcribe(
     } else {
         options.language.as_deref().unwrap_or("auto")
     };
-    let vad = region_vad(vad, options.vad_model_path.as_deref(), "Zipformer")?;
+    let vad = region_vad(
+        vad,
+        options.vad_model_path.as_deref(),
+        "Zipformer",
+        vad_rs::Options::regions(),
+    )?;
     let StreamCallbacks {
         mut on_progress,
         mut on_segment,
@@ -590,6 +612,31 @@ mod tests {
         assert_eq!(capabilities.languages, ["he"]);
         assert!(capabilities.requires_vad && capabilities.timestamps);
         assert!(!capabilities.translation && !capabilities.text_prompts && !capabilities.language_detection);
+    }
+
+    #[test]
+    fn qwen_pointer_resolves_model_relative_to_gguf() {
+        let dir = tempfile::tempdir().unwrap();
+        let weights = dir.path().join("weights");
+        let pointer = gguf(&[
+            ("general.architecture", Value::Text("qwen3_asr")),
+            ("general.languages", Value::Texts(&["zh", "en"])),
+            ("qwen3_asr.model_dir", Value::Text("weights")),
+        ]);
+        let path = dir.path().join("renamed.gguf");
+        std::fs::copy(pointer.path(), &path).unwrap();
+        let path = path.to_str().unwrap();
+        let error = probe_gguf(path).unwrap_err();
+        assert!(format!("{error:#}").contains("weights"));
+        std::fs::create_dir(&weights).unwrap();
+        for name in ["config.json", "tokenizer.json"] {
+            std::fs::write(weights.join(name), "{}").unwrap();
+        }
+        let (model, caps) = probe_gguf(path).unwrap();
+        assert_eq!(model, GgufModel::Qwen3Asr);
+        assert_eq!(caps.languages, ["zh", "en"]);
+        assert!(caps.requires_vad && caps.timestamps && caps.language_detection);
+        assert!(!caps.translation && !caps.text_prompts && !caps.streaming);
     }
 
     #[test]

@@ -5,6 +5,7 @@ mod failure;
 mod ffmpeg_path;
 mod parent;
 mod pull;
+mod qwen3;
 mod server;
 
 #[tokio::main]
