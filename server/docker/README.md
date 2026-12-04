@@ -54,3 +54,5 @@ docker compose logs --tail=50
 ```
 
 In Vibe desktop, open **Settings → Remote server**, enter the endpoint and API key, test the connection and enable remote transcription. Vibe uploads the selected audio or video and streams the transcription back. Local model settings take effect again when remote mode is switched off. The key is saved in the desktop app_config.json.
+
+The server releases the startup model after five idle minutes. The next transcription reloads it automatically. Set `VIBE_SERVER_UNLOAD_TIMEOUT` in `.env` to a duration such as `15m`, or `0` to keep the model resident, then run `docker compose up -d`.

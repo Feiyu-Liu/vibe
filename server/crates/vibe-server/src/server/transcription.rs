@@ -40,6 +40,7 @@ pub(super) async fn transcribe(
     config: &AppConfig,
     mut model: ModelLease,
     request: TranscriptionRequest,
+    files: super::transcription_files::JobFiles,
 ) -> Result<Response, Response> {
     let TranscriptionRequest { file, form } = request;
     let values = FormValues::new(&form);
@@ -60,6 +61,14 @@ pub(super) async fn transcribe(
         ));
     }
 
+    model.wake_idle_model().map_err(|err| {
+        error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            crate::failure::failure_code(&err, !model.no_gpu),
+            &format!("failed to reload idle model: {err:#}"),
+        )
+    })?;
+
     // A streamed request answers at once and reports the slow steps before the
     // first word (decoding the audio, diarization) as stage events, so the
     // caller is not left looking at nothing for minutes on a long file.
@@ -68,6 +77,7 @@ pub(super) async fn transcribe(
             config.verbose(),
             model,
             StreamInput {
+                files,
                 file,
                 audio_options,
                 diarize_model,
@@ -79,13 +89,14 @@ pub(super) async fn transcribe(
         .map_err(|err| *err);
     }
 
-    let samples = audio::read_file_with_options(file.path(), audio_options).map_err(|err| {
+    let samples = audio::read_file_cancellable(file.path(), audio_options, files.path(), &|| false).map_err(|err| {
         let (status, code, message) = audio_error(&err);
         error(status, code, &message)
     })?;
     // The decoded samples are all that is needed from here on; free the disk now rather
     // than after a transcription that can take as long as the audio.
     drop(file);
+    drop(files);
 
     let no_gpu = model.no_gpu;
     let diar_segments = diarize_model

@@ -264,6 +264,7 @@ const remoteMetadata = {
 export const serverHandlers: CommandHandlerMap = {
 	get_models_folder: () => MODELS_FOLDER,
 
+	clear_remote_transcription_files: () => ({ removed_files: 0, removed_bytes: 0 }),
 	test_remote_server: ({ apiKey }) => {
 		if (apiKey === 'invalid') throw serverError('unauthorized', 'HTTP 401: unauthorized')
 		return remoteMetadata

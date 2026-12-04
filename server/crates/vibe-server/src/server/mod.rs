@@ -6,6 +6,7 @@ mod routes;
 mod speakers;
 mod stream;
 mod transcription;
+mod transcription_files;
 pub(crate) mod unload_timeout;
 
 use std::net::SocketAddr;
@@ -29,6 +30,7 @@ const MAX_UPLOAD_SIZE: usize = 15 << 30;
 
 #[derive(Clone)]
 pub(super) struct AppState {
+    files: transcription_files::TranscriptionFiles,
     inner: Arc<Mutex<ServerState>>,
     unload_timeout: unload_timeout::UnloadTimeoutRuntime,
     config: Arc<AppConfig>,
@@ -36,6 +38,8 @@ pub(super) struct AppState {
 
 pub(super) struct ServerState {
     ctx: Option<Engine>,
+    startup_model: Option<String>,
+    idle_capabilities: Option<crate::engine::EngineCapabilities>,
     model_name: String,
     model_path: String,
     gpu_device: i32,
@@ -46,6 +50,8 @@ impl ServerState {
     fn new() -> Self {
         Self {
             ctx: None,
+            startup_model: None,
+            idle_capabilities: None,
             model_name: String::new(),
             model_path: String::new(),
             gpu_device: -1,
@@ -76,8 +82,51 @@ impl ServerState {
         Ok(())
     }
 
+    fn unload_idle_model(&mut self) {
+        if self.startup_model.as_deref() == Some(self.model_path.as_str()) {
+            self.idle_capabilities = self.ctx.as_ref().map(Engine::capabilities);
+            self.release_engine();
+        } else {
+            self.unload_model();
+        }
+    }
+
+    fn wake_idle_model(&mut self) -> anyhow::Result<()> {
+        if self.idle_capabilities.is_some() {
+            tracing::info!(model = self.model_name, "reloading idle model for transcription");
+            self.ctx = Some(Engine::load(
+                &self.model_path,
+                ContextOptions {
+                    gpu_device: self.gpu_device,
+                    no_gpu: self.no_gpu,
+                },
+            )?);
+            self.idle_capabilities = None;
+        }
+        Ok(())
+    }
+
+    fn release_engine(&mut self) {
+        let engine = self.ctx.take();
+        if let Some(Engine::Qwen3Asr { model, .. }) = &engine {
+            if matches!(model.device, candle_core::Device::Cuda(_)) {
+                // Destruction can run on a different Tokio thread from inference.
+                // Bind the context before freeing tensors, then drain their async frees.
+                let device = model.device.clone();
+                if let Err(err) = device.synchronize() {
+                    tracing::warn!("CUDA synchronization before unloading failed: {err}");
+                }
+                drop(engine);
+                if let Err(err) = device.synchronize() {
+                    tracing::warn!("CUDA synchronization after unloading failed: {err}");
+                }
+            }
+        }
+    }
+
     fn unload_model(&mut self) {
-        self.ctx = None;
+        self.idle_capabilities = None;
+        self.release_engine();
         self.model_name.clear();
         self.model_path.clear();
         self.gpu_device = -1;
@@ -95,10 +144,12 @@ impl ServerState {
         routes::models::model_metadata,
         routes::models::unload_model,
         routes::models::list_models,
-        routes::transcriptions::transcriptions
+        routes::transcriptions::transcriptions,
+        transcription_files::clear
     ),
     components(schemas(
         routes::transcriptions::TranscriptionForm,
+        transcription_files::CleanupResult,
         HealthResponse,
         ReadyResponse,
         ModelLoadRequest,
@@ -130,9 +181,11 @@ pub async fn serve(
         server_state.load_model(model, -1, Some(false))?;
     }
 
+    server_state.startup_model = initial_model;
     let config = Arc::new(config);
     let inner = Arc::new(Mutex::new(server_state));
     let state = AppState {
+        files: transcription_files::TranscriptionFiles::new()?,
         unload_timeout: unload_timeout::UnloadTimeoutRuntime::start(unload_timeout, Arc::clone(&inner)),
         inner,
         config: Arc::clone(&config),
@@ -146,6 +199,7 @@ pub async fn serve(
             "/v1/models",
             delete(routes::models::unload_model).get(routes::models::list_models),
         )
+        .route("/v1/transcription-files", delete(transcription_files::clear))
         .route("/v1/audio/transcriptions", post(routes::transcriptions::transcriptions))
         .merge(SwaggerUi::new("/docs").url("/openapi.json", ApiDoc::openapi()))
         .route_layer(axum::middleware::from_fn_with_state(Arc::clone(&config), auth::authorize))

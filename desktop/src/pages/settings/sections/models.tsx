@@ -63,7 +63,20 @@ interface ModelsSectionProps {
 	onDownloadFocused?: () => void
 }
 
-export function ModelsSection({ vm, onOpenCatalog, focusDownload, onDownloadFocused }: ModelsSectionProps) {
+export function ModelsSection({ onOpenRemote, ...props }: ModelsSectionProps & { onOpenRemote: () => void }) {
+	const { remoteEnabled, remoteUrl, modelMetadata } = props.vm.preference
+	if (!remoteEnabled) return <LocalModelsSection {...props} />
+	const name = modelMetadata?.format === 'remote' ? modelMetadata.name : null
+	return (
+		<SettingsGroup title={m.remoteTranscriptionModel()}>
+			<SettingsRow label={<bdi className="break-all">{name || m.remoteModelUnknown()}</bdi>} />
+			<SettingsRow label={m.remoteServerUrl()} description={<bdi className="break-all">{remoteUrl}</bdi>} clampDescription={false} />
+			<ActionRow label={m.remoteServerSettings()} icon={<ChevronRight className="h-4 w-4 rtl:rotate-180" />} onClick={onOpenRemote} />
+		</SettingsGroup>
+	)
+}
+
+function LocalModelsSection({ vm, onOpenCatalog, focusDownload, onDownloadFocused }: ModelsSectionProps) {
 	const [editingPath, setEditingPath] = useState<string | null>(null)
 	const [editingName, setEditingName] = useState('')
 	const currentModel = vm.models.find((model) => model.path === vm.preference.modelPath)

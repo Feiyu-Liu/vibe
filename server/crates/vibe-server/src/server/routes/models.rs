@@ -122,13 +122,18 @@ pub(in crate::server) async fn unload_model(State(state): State<AppState>) -> im
 )]
 pub(in crate::server) async fn list_models(State(state): State<AppState>) -> impl IntoResponse {
     let state = state.inner.lock().await;
-    let data = if let Some(engine) = state.ctx.as_ref() {
+    let available = state
+        .ctx
+        .as_ref()
+        .map(|engine| engine.capabilities())
+        .or_else(|| state.idle_capabilities.clone());
+    let data = if let Some(capabilities) = available {
         vec![ModelInfo {
             id: state.model_name.clone(),
             object: "model",
             created: now_unix(),
             owned_by: "local",
-            capabilities: engine.capabilities(),
+            capabilities,
         }]
     } else {
         Vec::new()

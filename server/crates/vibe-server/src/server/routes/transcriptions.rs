@@ -125,7 +125,14 @@ pub(in crate::server) async fn transcriptions(
     let activity = state.unload_timeout.begin_request();
     // The upload is read before the model is taken: a slow upload must not hold the lock
     // and keep every other request waiting while the bytes trickle in.
-    let request = match parse_multipart(multipart, limits().for_host(&headers), &std::env::temp_dir()).await {
+    let files = match state.files.begin() {
+        Ok(files) => files,
+        Err(err) if crate::failure::is_disk_full(&err) => {
+            return error(StatusCode::INSUFFICIENT_STORAGE, "disk_full", &err.to_string())
+        }
+        Err(err) => return error(StatusCode::INTERNAL_SERVER_ERROR, "temp_files_failed", &err.to_string()),
+    };
+    let request = match parse_multipart(multipart, limits().for_host(&headers), files.path()).await {
         Ok(request) => request,
         Err(response) => return response,
     };
@@ -137,7 +144,7 @@ pub(in crate::server) async fn transcriptions(
             "server is busy with another transcription",
         );
     };
-    match crate::server::transcription::transcribe(&state.config, model, request).await {
+    match crate::server::transcription::transcribe(&state.config, model, request, files).await {
         Ok(response) => response,
         Err(response) => response,
     }

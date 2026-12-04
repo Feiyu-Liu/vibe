@@ -18,6 +18,7 @@ use crate::server::{error, format, speakers};
 pub(super) struct StreamInput {
     /// The audio on disk; an upload is deleted when this drops.
     pub file: AudioSource,
+    pub files: super::transcription_files::JobFiles,
     pub audio_options: audio::ReadOptions,
     pub diarize_model: Option<String>,
 }
@@ -70,6 +71,7 @@ pub(super) fn stream_transcription(
         // Everything before the first word is reported as a stage: on a long
         // file these steps take minutes and produce no progress of their own.
         let StreamInput {
+            files,
             file,
             audio_options,
             diarize_model,
@@ -79,7 +81,7 @@ pub(super) fn stream_transcription(
         // and is already waiting for the model with its next request. Every step below
         // stops on it, so the lock is released in moments rather than after the file.
         let gone = || final_tx.is_closed();
-        let samples = match audio::read_file_cancellable(file.path(), audio_options, &gone) {
+        let samples = match audio::read_file_cancellable(file.path(), audio_options, files.path(), &gone) {
             Ok(samples) => samples,
             Err(err) if err.is::<audio::Cancelled>() => return,
             Err(err) => {
@@ -96,6 +98,7 @@ pub(super) fn stream_transcription(
             }
         };
         drop(file);
+        drop(files);
         if gone() {
             return;
         }

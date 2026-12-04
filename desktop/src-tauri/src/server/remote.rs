@@ -21,16 +21,21 @@ pub fn remote_config(app: &AppHandle) -> Result<Option<RemoteConfig>> {
     {
         return Ok(None);
     }
+    Ok(Some(saved_remote_config(app)?))
+}
+
+pub fn saved_remote_config(app: &AppHandle) -> Result<RemoteConfig> {
+    let store = app.store(crate::config::STORE_FILENAME)?;
     let string = |key: &str| {
         store
             .get(key)
             .and_then(|value| value.as_str().map(str::to_owned))
             .unwrap_or_default()
     };
-    Ok(Some(RemoteConfig {
+    Ok(RemoteConfig {
         url: string("server.remote.url"),
         api_key: string("server.remote.apiKey"),
-    }))
+    })
 }
 
 impl RemoteConfig {
@@ -51,6 +56,26 @@ impl RemoteConfig {
     pub async fn model(&self) -> Result<ModelMetadata> {
         remote_model(&remote_client(self)?, &self.base_url()?).await
     }
+}
+
+#[derive(serde::Serialize, Deserialize)]
+pub struct CleanupResult {
+    removed_files: u64,
+    removed_bytes: u64,
+}
+
+pub async fn clear_transcription_files(cfg: &RemoteConfig) -> Result<CleanupResult> {
+    let response = remote_client(cfg)?
+        .delete(format!("{}/v1/transcription-files", cfg.base_url()?))
+        .timeout(std::time::Duration::from_secs(60))
+        .send()
+        .await
+        .context("Could not contact the remote server")?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(response_error(status, &response.text().await.unwrap_or_default()).into());
+    }
+    Ok(response.json().await.context("Invalid cleanup result from remote server")?)
 }
 
 pub fn remote_client(cfg: &RemoteConfig) -> Result<reqwest::Client> {

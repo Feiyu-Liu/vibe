@@ -51,6 +51,7 @@ export interface AdvancedTranscribeOptions {
 // Define the type of preference
 export interface Preference {
 	remoteEnabled: boolean
+	remoteUrl: string
 	displayLanguage: string
 	setDisplayLanguage: ModifyState<string>
 	soundOnFinish: boolean
@@ -398,6 +399,7 @@ export function PreferenceProvider({ children }: { children: ReactNode }) {
 
 	const preference: Preference = {
 		remoteEnabled,
+		remoteUrl,
 		enableSubtitlesPreset,
 		ai,
 		setAi,

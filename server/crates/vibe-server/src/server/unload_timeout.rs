@@ -105,8 +105,8 @@ impl UnloadTimeoutRuntime {
             if let Ok(mut state) = self.state.lock() {
                 state.active_requests += 1;
                 state.deadline = None;
+                self.deadline.send_replace(None);
             }
-            self.deadline.send_replace(None);
         }
         DeadlineArm { runtime: self.clone() }
     }
@@ -140,16 +140,12 @@ impl UnloadTimeoutRuntime {
 
     fn finish_request(&self) {
         if let Some(timeout) = self.timeout {
-            let mut deadline = None;
             if let Ok(mut state) = self.state.lock() {
                 state.active_requests = state.active_requests.saturating_sub(1);
                 if state.active_requests == 0 {
-                    deadline = Some(Instant::now() + timeout);
-                    state.deadline = deadline;
+                    state.deadline = Some(Instant::now() + timeout);
+                    self.deadline.send_replace(state.deadline);
                 }
-            }
-            if deadline.is_some() {
-                self.deadline.send_replace(deadline);
             }
         }
     }
@@ -197,7 +193,7 @@ async fn run(runtime: UnloadTimeoutRuntime, mut receiver: watch::Receiver<Option
             let mut state = state.lock().await;
             if runtime.can_unload() && state.ctx.is_some() {
                 tracing::info!("model unload timeout expired; unloading model");
-                state.unload_model();
+                state.unload_idle_model();
             }
         }
 

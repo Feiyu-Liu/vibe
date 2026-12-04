@@ -394,6 +394,7 @@ export function viewModel() {
 	}, [])
 
 	return {
+		clearRemoteTranscriptionFiles: () => invoke<{ removed_files: number; removed_bytes: number }>('clear_remote_transcription_files'),
 		testRemoteServer: (url: string, apiKey: string) => invoke<ModelMetadata>('test_remote_server', { url, apiKey }),
 		copyLogs,
 		isLogToFileSet,

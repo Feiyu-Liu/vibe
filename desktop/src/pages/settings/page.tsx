@@ -249,6 +249,7 @@ export default function SettingsPage({ setVisible, scrollTo }: SettingsPageProps
 							{!subpage && activeSection === 'models' && (
 								<ModelsSection
 									vm={vm}
+									onOpenRemote={() => goTo('remote')}
 									onOpenCatalog={() => openSubpage('model-catalog')}
 									focusDownload={focusModelDownload}
 									onDownloadFocused={() => setFocusModelDownload(false)}

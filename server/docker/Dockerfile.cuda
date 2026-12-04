@@ -30,4 +30,5 @@ VOLUME ["/models"]
 EXPOSE 8080
 HEALTHCHECK --start-period=90s CMD curl -fsS http://localhost:8080/health || exit 1
 ENTRYPOINT ["vibe-server"]
-CMD ["serve", "/models/qwen3-asr-1.7b.gguf", "--host", "0.0.0.0", "--port", "8080", "--exit-with-parent", "false", "--unload-timeout", "0"]
+ENV VIBE_SERVER_UNLOAD_TIMEOUT=5m
+CMD ["serve", "/models/qwen3-asr-1.7b.gguf", "--host", "0.0.0.0", "--port", "8080", "--exit-with-parent", "false"]

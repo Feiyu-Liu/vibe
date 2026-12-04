@@ -38,7 +38,7 @@ pub struct Cancelled;
 /// read directly; anything else goes through ffmpeg, which reads `path` itself, so the
 /// original file is never loaded into memory.
 pub fn read_file_with_options(path: impl AsRef<Path>, options: ReadOptions) -> anyhow::Result<Vec<f32>> {
-    read_file_cancellable(path, options, &|| false)
+    read_file_cancellable(path, options, &std::env::temp_dir(), &|| false)
 }
 
 /// [`read_file_with_options`], giving up with [`Cancelled`] once `cancel` returns true: an
@@ -47,6 +47,7 @@ pub fn read_file_with_options(path: impl AsRef<Path>, options: ReadOptions) -> a
 pub fn read_file_cancellable(
     path: impl AsRef<Path>,
     options: ReadOptions,
+    dir: &Path,
     cancel: &dyn Fn() -> bool,
 ) -> anyhow::Result<Vec<f32>> {
     let path = path.as_ref();
@@ -61,12 +62,11 @@ pub fn read_file_cancellable(
 
     // A private temp file (0600 on Unix, random name), removed when `output` drops on any
     // path. Only the path is kept open so ffmpeg can write it on Windows too.
-    let dir = std::env::temp_dir();
     let output = tempfile::Builder::new()
         .prefix("vibe-")
         .suffix(".wav")
-        .tempfile_in(&dir)
-        .map_err(|err| temp_file_error(err, &dir))?
+        .tempfile_in(dir)
+        .map_err(|err| temp_file_error(err, dir))?
         .into_temp_path();
     convert_with(find_ffmpeg()?, path, &output, options, cancel)?;
     let mut reader = std::io::BufReader::with_capacity(1 << 20, std::fs::File::open(&output)?);

@@ -1,3 +1,5 @@
+mod remote_audio;
+
 use crate::error::LogError;
 use crate::server::ServerEvent;
 use crate::setup::ServerState;
@@ -319,6 +321,36 @@ async fn run_attempt(
         .await
         .map_err(|error| AttemptError::alive(super::server_cmd::command_error(error)))?;
     let start = std::time::Instant::now();
+    let mut upload_options;
+    let mut extracted_audio = None;
+    if remote {
+        let source = std::path::Path::new(&options.path);
+        if remote_audio::requires_extraction(source) {
+            app_handle.emit_to("main", "transcribe_stage", "preparing").log_error();
+            let ffmpeg = crate::ffmpeg::recording_ffmpeg_path(app_handle).ok_or_else(|| {
+                AttemptError::alive(CommandError {
+                    code: "ffmpeg_missing".into(),
+                    message: "FFmpeg is required to extract the audio for remote transcription".into(),
+                })
+            })?;
+            let extraction = remote_audio::extract(&ffmpeg, source, &crate::ffmpeg::get_vibe_temp_folder(), abort).await;
+            if abort.load(Ordering::Relaxed) {
+                let _ = set_progress_bar(app_handle, None);
+                return Ok(Transcript {
+                    processing_time_sec: start.elapsed().as_secs(),
+                    segments: Vec::new(),
+                });
+            }
+            extracted_audio = Some(extraction.map_err(|err| AttemptError::alive(CommandError::from(err)))?);
+        }
+    }
+    let options = if let Some(audio) = &extracted_audio {
+        upload_options = options.clone();
+        upload_options.path = audio.to_string_lossy().into_owned();
+        &upload_options
+    } else {
+        options
+    };
     let request = crate::server::ServerProcess::transcribe_stream(&client, &base_url, options, remote);
     let stream = tokio::select! {
         result = request => match result {
@@ -330,6 +362,8 @@ async fn run_attempt(
             return Ok(Transcript { processing_time_sec: start.elapsed().as_secs(), segments: Vec::new() });
         }
     };
+    // The server has accepted the upload; the stream only reads its response.
+    drop(extracted_audio);
     tokio::pin!(stream);
 
     let mut segments = Vec::new();

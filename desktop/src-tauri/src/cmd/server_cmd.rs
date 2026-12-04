@@ -349,6 +349,12 @@ pub async fn get_gpu_devices(app_handle: tauri::AppHandle) -> CommandResult<Vec<
 }
 
 #[tauri::command]
+pub async fn clear_remote_transcription_files(app_handle: tauri::AppHandle) -> Result<crate::server::remote::CleanupResult, CommandError> {
+    let cfg = crate::server::remote::saved_remote_config(&app_handle).map_err(command_error)?;
+    crate::server::remote::clear_transcription_files(&cfg).await.map_err(command_error)
+}
+
+#[tauri::command]
 pub async fn test_remote_server(url: String, api_key: String) -> Result<crate::server::ModelMetadata, CommandError> {
     crate::server::remote::RemoteConfig { url, api_key }
         .model()
